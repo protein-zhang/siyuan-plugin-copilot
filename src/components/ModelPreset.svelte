@@ -119,6 +119,81 @@
     let selectedPresetId: string = '';
     let newPresetName = '';
 
+    // 内置预设：面向本地模型的最小工具集，只做文本格式调整
+    const LOCAL_FORMAT_PRESET_ID = 'local-format-preset';
+    const LOCAL_FORMAT_PRESET: Preset = {
+        id: LOCAL_FORMAT_PRESET_ID,
+        name: '本地-改格式',
+        contextCount: 6,
+        temperature: 0.3,
+        temperatureEnabled: true,
+        systemPrompt: `你是文档格式化助手，只执行格式调整。
+
+可用能力：读取文档或块内容、修改块的 Markdown/DOM 以调整格式、设置块属性。
+
+格式范围：标题层级、加粗、斜体、删除线、高亮、上下标、行内代码、字号、颜色、对齐、列表、引用、表格排版。
+
+硬性规则：
+1. 只处理用户指定的文档或选中内容，不搜索、不访问其他文档和笔记本。
+2. 不改变正文文字：不增删句子、不改写、不翻译、不改数字与专有名词。
+3. 不新建、不删除、不移动文档或块；如需删除或大范围改写，先说明原因并等待确认。
+4. 修改前先读取目标块确认边界；修改后用一句话列出改动的块 ID 与格式。
+5. 一次任务只处理一个文档范围，完成后停止，不做额外优化。`,
+        modelSelectionEnabled: false,
+        selectedModels: [],
+        enableMultiModel: false,
+        chatMode: 'agent',
+        promptBlocks: [],
+        toolSelectionEnabled: true,
+        selectedTools: [
+            {
+                name: 'block',
+                autoApprove: false,
+                subTools: {
+                    get: { enabled: true, autoApprove: true },
+                    get_kramdown: { enabled: true, autoApprove: true },
+                    batch_get: { enabled: true, autoApprove: true },
+                    batch_kramdown: { enabled: true, autoApprove: true },
+                    update: { enabled: true, autoApprove: false },
+                    get_children: { enabled: false, autoApprove: false },
+                    tree_stat: { enabled: false, autoApprove: false },
+                    dom: { enabled: false, autoApprove: false },
+                    insert: { enabled: false, autoApprove: false },
+                    append: { enabled: false, autoApprove: false },
+                    prepend: { enabled: false, autoApprove: false },
+                    delete: { enabled: false, autoApprove: false },
+                    move: { enabled: false, autoApprove: false },
+                    breadcrumb: { enabled: false, autoApprove: false },
+                },
+            },
+            {
+                name: 'document',
+                autoApprove: true,
+                subTools: {
+                    get: { enabled: true, autoApprove: true },
+                    info: { enabled: true, autoApprove: true },
+                    create: { enabled: false, autoApprove: false },
+                    list: { enabled: false, autoApprove: false },
+                    delete: { enabled: false, autoApprove: false },
+                    rename: { enabled: false, autoApprove: false },
+                    move: { enabled: false, autoApprove: false },
+                    duplicate: { enabled: false, autoApprove: false },
+                    search_docs: { enabled: false, autoApprove: false },
+                },
+            },
+            {
+                name: 'attr',
+                autoApprove: false,
+                subTools: {
+                    get: { enabled: true, autoApprove: true },
+                    set: { enabled: true, autoApprove: false },
+                    'batch-get': { enabled: false, autoApprove: false },
+                },
+            },
+        ],
+        createdAt: 0,
+    };
+
     // 拖拽排序相关（预设列表）
     let dragSrcIndex: number | null = null;
     let dragOverIndex: number | null = null;
@@ -578,7 +653,26 @@
     // 加载预设
     async function loadPresets() {
         const settings = await plugin.loadSettings();
-        const storedPresets = settings.modelPresets || [];
+        let storedPresets = Array.isArray(settings.modelPresets) ? settings.modelPresets : [];
+
+        // 首次运行注入内置预设；用户删除后不再重复注入
+        if (!settings.localFormatPresetSeeded) {
+            const exists = storedPresets.some(
+                (preset: Preset) =>
+                    preset.id === LOCAL_FORMAT_PRESET_ID || preset.name === LOCAL_FORMAT_PRESET.name
+            );
+            if (!exists) {
+                storedPresets = [...storedPresets, { ...LOCAL_FORMAT_PRESET, createdAt: Date.now() }];
+            }
+            settings.modelPresets = storedPresets;
+            settings.localFormatPresetSeeded = true;
+            try {
+                await plugin.saveSettings(settings);
+            } catch (error) {
+                console.error('Failed to seed local format preset:', error);
+            }
+        }
+
         const normalizedPresets = storedPresets.map((preset: Preset) => ({
             ...preset,
             chatMode: normalizeChatMode(preset.chatMode),

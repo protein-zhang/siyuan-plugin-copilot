@@ -137,6 +137,7 @@ export const getDefaultSettings = () => ({
         createdAt: number;
     }>,
     selectedModelPresetId: '' as string,
+    localFormatPresetSeeded: false as boolean,  // 内置「本地-改格式」预设是否已注入
 
     // 笔记导出设置
     exportNotebook: '' as string,  // 导出笔记本ID
